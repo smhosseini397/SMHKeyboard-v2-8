@@ -18,7 +18,13 @@ internal object LearningProfileBackup {
         "fa_neural_context_mlp_v1", "fa_neural_context_examples_v1"
     )
 
-    data class ImportResult(val importedKeys: Int, val learnedExamples: Int)
+    data class ImportResult(
+        val importedKeys: Int,
+        val learnedWords: Int,
+        val bigrams: Int,
+        val trigrams: Int,
+        val corrections: Int
+    )
 
     fun write(context: Context, uri: Uri) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -53,6 +59,28 @@ internal object LearningProfileBackup {
         require(root.optString("format") == FORMAT) { "این فایل، پشتیبان یادگیری KeyFarsi نیست" }
         require(root.optInt("schema_version", -1) in 1..SCHEMA_VERSION) { "نسخه فایل پشتیبان پشتیبانی نمی‌شود" }
         val data = root.optJSONObject("learning_data") ?: error("اطلاعات یادگیری در فایل پیدا نشد")
+
+        // Validate the four core dictionaries before writing anything. This also
+        // accepts the JSON-string representation used by existing v1 backups.
+        fun dictionarySize(key: String): Int {
+            if (!data.has(key) || data.isNull(key)) return 0
+            val value = data.get(key)
+            val objectValue = when (value) {
+                is JSONObject -> value
+                is String -> JSONObject(value)
+                else -> return 0
+            }
+            return objectValue.length()
+        }
+
+        val wordCount = dictionarySize("learned_words")
+        val bigramCount = dictionarySize("bigrams")
+        val trigramCount = dictionarySize("trigrams")
+        val correctionCount = dictionarySize("correction_memory")
+        require(wordCount + bigramCount + trigramCount + correctionCount > 0) {
+            "این فایل هیچ داده یادگیری معتبری ندارد"
+        }
+
         val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
         var count = 0
         learningKeys.forEach { key ->
@@ -64,14 +92,12 @@ internal object LearningProfileBackup {
                 is Long -> editor.putLong(key, value)
                 is Double -> editor.putFloat(key, value.toFloat())
                 is Boolean -> editor.putBoolean(key, value)
+                is JSONObject -> editor.putString(key, value.toString())
                 else -> return@forEach
             }
             count++
         }
-        require(count > 0) { "این فایل هیچ داده یادگیری معتبری ندارد" }
         check(editor.commit()) { "ذخیره اطلاعات بازیابی‌شده ناموفق بود" }
-        val examples = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getInt("fa_neural_context_examples_v1", 0)
-        return ImportResult(count, examples)
+        return ImportResult(count, wordCount, bigramCount, trigramCount, correctionCount)
     }
 }
