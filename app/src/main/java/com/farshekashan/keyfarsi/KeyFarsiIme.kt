@@ -66,7 +66,26 @@ class KeyFarsiIme : InputMethodService() {
 
     private val prefs by lazy { getSharedPreferences("smhkeyboard_ia_v2", MODE_PRIVATE) }
 
+    private val learningPreferenceKeys = setOf(
+        "trigrams", "bigrams", "correction_memory", "learned_words",
+        "fa_neural_context_mlp_v1", "fa_neural_context_examples_v1"
+    )
+
+    private fun invalidateLearningCaches() {
+        cachedBigrams = null
+        cachedTrigrams = null
+        cachedLearnedWords = null
+        cachedCorrectionMemory = null
+        lastSuggestedContext = ""
+    }
+
     private val prefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key != null && key in learningPreferenceKeys) {
+            // Restore is performed from SettingsActivity while the IME service may
+            // remain alive. Drop every in-memory copy so suggestions read restored data.
+            invalidateLearningCaches()
+            if (isInputViewShown) handler.post { refreshSuggestions() }
+        }
         if (key != null && isRelevantSettingKey(key) && isInputViewShown) {
             handler.post {
                 val newHash = computeSettingsHash()
@@ -360,6 +379,7 @@ class KeyFarsiIme : InputMethodService() {
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         pendingSend = null
+        invalidateLearningCaches()
         // در فیلدهای عددی، صفحه اعداد پیش‌فرض است. هنگام restartInput
         // همان فیلد، حالت انتخاب‌شده حفظ می‌شود تا با هر رقم به حروف برنگردد.
         if (isNumericInput()) {

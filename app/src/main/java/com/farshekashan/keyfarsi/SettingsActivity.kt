@@ -415,7 +415,7 @@ class SettingsActivity : Activity() {
                 }
                 REQUEST_IMPORT_LEARNING -> {
                     val result = LearningProfileBackup.read(this, uri)
-                    Toast.makeText(this, "بازیابی انجام شد؛ ${result.importedKeys} بخش و ${result.learnedExamples} نمونه یادگیری منتقل شد. کیبورد را یک‌بار ببند و دوباره باز کن.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "بازیابی شد: ${result.learnedWords} واژه، ${result.bigrams} ارتباط دوتایی، ${result.trigrams} ارتباط سه‌تایی و ${result.corrections} اصلاح شخصی. کیبورد را دوباره باز کن.", Toast.LENGTH_LONG).show()
                 }
             }
         } catch (e: Exception) {
