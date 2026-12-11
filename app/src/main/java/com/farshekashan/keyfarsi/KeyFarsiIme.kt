@@ -316,6 +316,8 @@ class KeyFarsiIme : InputMethodService() {
     }
 
     override fun onDestroy() {
+        toneGenerator?.release()
+        toneGenerator = null
         clipboard.removePrimaryClipChangedListener(clipboardListener)
         try { prefs.unregisterOnSharedPreferenceChangeListener(prefsListener) } catch (_: Exception) {}
         stopRepeat()
@@ -2444,11 +2446,6 @@ class KeyFarsiIme : InputMethodService() {
                 '٫' -> '.'; '،' -> ','; else -> char
             }
         }.joinToString("")
-    }
-    override fun onDestroy() {
-        toneGenerator?.release()
-        toneGenerator = null
-        super.onDestroy()
     }
 
 }
