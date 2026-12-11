@@ -320,6 +320,68 @@ class SettingsActivity : Activity() {
         })
         addMergeSection(outer)
 
+        outer.addView(sectionTitle("صدا و لرزش کلیدها"))
+        val soundEnabled = CheckBox(this).apply {
+            text = "پخش صدا هنگام فشردن کلیدها"
+            isChecked = prefs.getBoolean("key_sound_enabled", true)
+            setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("key_sound_enabled", checked).apply() }
+        }
+        outer.addView(soundEnabled)
+        outer.addView(TextView(this).apply {
+            text = "نوع صدای کلید"
+            textSize = 14f
+            setTextColor(0xFF514B5D.toInt())
+        })
+        val soundType = Spinner(this).apply {
+            adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("بیپ ملایم", "تأیید", "بیپ دوم", "هشدار"))
+            setSelection(prefs.getInt("key_sound_type", 0).coerceIn(0, 3))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    prefs.edit().putInt("key_sound_type", position).apply()
+                }
+            }
+        }
+        outer.addView(soundType, match())
+        outer.addView(TextView(this).apply {
+            text = "بلندی صدا"
+            textSize = 14f
+            setTextColor(0xFF514B5D.toInt())
+        })
+        val soundVolume = SeekBar(this).apply {
+            max = 100
+            progress = prefs.getInt("key_sound_volume", 60).coerceIn(0, 100)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) { prefs.edit().putInt("key_sound_volume", progress).apply() }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        outer.addView(soundVolume, match())
+
+        val vibrationEnabled = CheckBox(this).apply {
+            text = "لرزش هنگام فشردن کلیدها"
+            isChecked = prefs.getBoolean("key_vibration_enabled", true)
+            setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("key_vibration_enabled", checked).apply() }
+        }
+        outer.addView(vibrationEnabled)
+        outer.addView(TextView(this).apply {
+            text = "شدت لرزش"
+            textSize = 14f
+            setTextColor(0xFF514B5D.toInt())
+        })
+        val vibrationStrength = SeekBar(this).apply {
+            max = 100
+            progress = prefs.getInt("key_vibration_strength", 45).coerceIn(1, 100)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) { prefs.edit().putInt("key_vibration_strength", progress.coerceAtLeast(1)).apply() }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        outer.addView(vibrationStrength, match())
+
         return collapseSections(outer)
     }
 

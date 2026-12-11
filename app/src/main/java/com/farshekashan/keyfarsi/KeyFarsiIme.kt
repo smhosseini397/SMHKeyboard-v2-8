@@ -15,6 +15,10 @@ import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
@@ -51,6 +55,7 @@ class KeyFarsiIme : InputMethodService() {
     private var pendingSend: PendingSend? = null
 
     private val handler = Handler(Looper.getMainLooper())
+    private var toneGenerator: ToneGenerator? = null
     private var repeatRunnable: Runnable? = null
     private var suggestionRunnable: Runnable? = null
     private var pendingSuggestUpdate: Runnable? = null
@@ -1332,6 +1337,8 @@ class KeyFarsiIme : InputMethodService() {
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         animateKeyPress(view, true)
+                        playKeyFeedback()
+                        vibrateKey()
                         deleteOneChar()
                         startRepeat()
                         true
@@ -1658,6 +1665,37 @@ class KeyFarsiIme : InputMethodService() {
         gravity = Gravity.CENTER_VERTICAL
     }
 
+    private fun playKeyFeedback() {
+        if (!prefs.getBoolean("key_sound_enabled", true)) return
+        val volume = prefs.getInt("key_sound_volume", 60).coerceIn(0, 100)
+        if (volume <= 0) return
+        try {
+            if (toneGenerator == null) toneGenerator = ToneGenerator(AudioManager.STREAM_SYSTEM, volume)
+            else toneGenerator?.release().also { toneGenerator = ToneGenerator(AudioManager.STREAM_SYSTEM, volume) }
+            val tone = when (prefs.getInt("key_sound_type", 0).coerceIn(0, 3)) {
+                1 -> ToneGenerator.TONE_PROP_ACK
+                2 -> ToneGenerator.TONE_PROP_BEEP2
+                3 -> ToneGenerator.TONE_PROP_NACK
+                else -> ToneGenerator.TONE_PROP_BEEP
+            }
+            toneGenerator?.startTone(tone, 45)
+        } catch (_: Exception) { }
+    }
+
+    private fun vibrateKey() {
+        if (!prefs.getBoolean("key_vibration_enabled", true)) return
+        val strength = prefs.getInt("key_vibration_strength", 45).coerceIn(1, 100)
+        try {
+            val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createOneShot(18L, (strength * 2.55f).toInt().coerceIn(1, 255)))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(18L)
+            }
+        } catch (_: Exception) { }
+    }
+
     private fun keyButton(text: String, bg: Int, fg: Int, size: Float = 18f, click: () -> Unit): TextView {
         return TextView(this).apply {
             this.text = text
@@ -1770,8 +1808,8 @@ class KeyFarsiIme : InputMethodService() {
     private fun punctuationKey(bg: Int, fg: Int): TextView {
         val longPressDelay = prefs.getInt("long_press_delay", 400).coerceIn(150, 1200).toLong()
         return TextView(this).apply {
-            val primaryPunctuation = if (english) "." else "؟"
-            val secondaryPunctuation = if (english) "/" else "."
+            val primaryPunctuation = "."
+            val secondaryPunctuation = if (english) "/" else "؟"
             val label = SpannableString("$primaryPunctuation\n$secondaryPunctuation")
             label.setSpan(RelativeSizeSpan(0.62f), primaryPunctuation.length + 1, label.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             label.setSpan(ForegroundColorSpan(if (prefs.getBoolean("dark", false)) Color.LTGRAY else Color.DKGRAY), primaryPunctuation.length + 1, label.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -1795,13 +1833,15 @@ class KeyFarsiIme : InputMethodService() {
             setOnTouchListener { view, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
+                        playKeyFeedback()
+                        vibrateKey()
                         longPressTriggered = false
                         executed = false
                         runnable?.let { handler.removeCallbacks(it) }
                         runnable = Runnable {
                             longPressTriggered = true
                             executed = true
-                            commit(if (english) "/" else ".")
+                            commit(if (english) "/" else "؟")
                         }
                         handler.postDelayed(runnable!!, longPressDelay)
                         true
@@ -1812,7 +1852,7 @@ class KeyFarsiIme : InputMethodService() {
                         if (!longPressTriggered && !executed) {
                             executed = true
                             view.performClick()
-                            commit(if (english) "." else "؟")
+                            commit(".")
                         }
                         true
                     }
@@ -2405,4 +2445,10 @@ class KeyFarsiIme : InputMethodService() {
             }
         }.joinToString("")
     }
+    override fun onDestroy() {
+        toneGenerator?.release()
+        toneGenerator = null
+        super.onDestroy()
+    }
+
 }
