@@ -15,10 +15,6 @@ import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.media.AudioManager
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
@@ -1182,8 +1178,6 @@ class KeyFarsiIme : InputMethodService() {
                     MotionEvent.ACTION_DOWN -> {
                         view.parent?.requestDisallowInterceptTouchEvent(true)
                         animateKeyPress(view, true)
-                        playKeyFeedback()
-                        vibrateKey()
                         longPressTriggered = false
                         executed = false
                         movementExceeded = false
@@ -1338,8 +1332,6 @@ class KeyFarsiIme : InputMethodService() {
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         animateKeyPress(view, true)
-                        playKeyFeedback()
-                        vibrateKey()
                         deleteOneChar()
                         startRepeat()
                         true
@@ -1521,14 +1513,6 @@ class KeyFarsiIme : InputMethodService() {
             }
             isClickable = true
             isFocusable = true
-            setOnTouchListener { view, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { playKeyFeedback(); vibrateKey(); true }
-                    MotionEvent.ACTION_UP -> { view.performClick(); true }
-                    MotionEvent.ACTION_CANCEL -> true
-                    else -> true
-                }
-            }
             setOnClickListener { click() }
         }
     }
@@ -1549,7 +1533,7 @@ class KeyFarsiIme : InputMethodService() {
             isFocusable = true
             setOnTouchListener { _, event ->
                 when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { playKeyFeedback(); vibrateKey(); deleteOneChar(); startRepeat(); true }
+                    MotionEvent.ACTION_DOWN -> { deleteOneChar(); startRepeat(); true }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { stopRepeat(); true }
                     else -> false
                 }
@@ -1674,44 +1658,6 @@ class KeyFarsiIme : InputMethodService() {
         gravity = Gravity.CENTER_VERTICAL
     }
 
-    /** صدای کلیک استاندارد اندروید؛ بدون بیپ مصنوعی ToneGenerator. */
-    private fun playKeyFeedback() {
-        if (!prefs.getBoolean("key_sound_enabled", true)) return
-        val volume = prefs.getInt("key_sound_volume", 60).coerceIn(0, 100) / 100f
-        if (volume <= 0f) return
-        val audio = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-        val effect = when (prefs.getInt("key_sound_type", 0).coerceIn(0, 3)) {
-            1 -> AudioManager.FX_KEYPRESS_SPACEBAR
-            2 -> AudioManager.FX_KEYPRESS_DELETE
-            3 -> AudioManager.FX_KEYPRESS_RETURN
-            else -> AudioManager.FX_KEYPRESS_STANDARD
-        }
-        try { audio.playSoundEffect(effect, volume) } catch (_: Exception) { }
-    }
-
-    /** لرزش کوتاه با شدت واقعی؛ روی دستگاه‌های فاقد کنترل دامنه، مدت لرزش تغییر می‌کند. */
-    private fun vibrateKey() {
-        if (!prefs.getBoolean("key_vibration_enabled", true)) return
-        val strength = prefs.getInt("key_vibration_strength", 45).coerceIn(1, 100)
-        try {
-            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                getSystemService(VibratorManager::class.java)?.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            } ?: return
-            if (!vibrator.hasVibrator()) return
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val duration = (8L + strength * 0.22f).toLong()
-                val amplitude = if (vibrator.hasAmplitudeControl()) (strength * 2.55f).toInt().coerceIn(1, 255) else VibrationEffect.DEFAULT_AMPLITUDE
-                vibrator.vibrate(VibrationEffect.createOneShot(duration, amplitude))
-            } else {
-                @Suppress("DEPRECATION")
-                vibrator.vibrate((8L + strength * 0.22f).toLong())
-            }
-        } catch (_: Exception) { }
-    }
-
     private fun keyButton(text: String, bg: Int, fg: Int, size: Float = 18f, click: () -> Unit): TextView {
         return TextView(this).apply {
             this.text = text
@@ -1740,8 +1686,6 @@ class KeyFarsiIme : InputMethodService() {
                         downX = event.x
                         downY = event.y
                         animateKeyPress(view, true)
-                        playKeyFeedback()
-                        vibrateKey()
                         true
                     }
                     MotionEvent.ACTION_MOVE -> true
@@ -1851,8 +1795,6 @@ class KeyFarsiIme : InputMethodService() {
             setOnTouchListener { view, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        playKeyFeedback()
-                        vibrateKey()
                         longPressTriggered = false
                         executed = false
                         runnable?.let { handler.removeCallbacks(it) }
