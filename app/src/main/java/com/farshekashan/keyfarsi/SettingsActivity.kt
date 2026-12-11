@@ -328,13 +328,13 @@ class SettingsActivity : Activity() {
         }
         outer.addView(soundEnabled)
         outer.addView(TextView(this).apply {
-            text = "نوع صدای کلید"
+            text = "نوع صدای تایپ (کلیک طبیعی اندروید)"
             textSize = 14f
             setTextColor(0xFF514B5D.toInt())
         })
         val soundType = Spinner(this).apply {
             adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("بیپ ملایم", "تأیید", "بیپ دوم", "هشدار"))
+                listOf("کلیک استاندارد تایپ", "کلیک فاصله", "کلیک حذف", "کلیک تأیید"))
             setSelection(prefs.getInt("key_sound_type", 0).coerceIn(0, 3))
             onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
