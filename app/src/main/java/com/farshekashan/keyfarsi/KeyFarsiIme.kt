@@ -42,6 +42,7 @@ class KeyFarsiIme : InputMethodService() {
     private var symbolMode = false
     private var emojiMode = false
     private var uppercase = false
+    private var capsLock = false
     private var emojiCategory = 0
     private var isLandscape = false
 
@@ -394,6 +395,7 @@ class KeyFarsiIme : InputMethodService() {
             emojiMode = false
             clipboardMode = false
             uppercase = false
+            capsLock = false
         }
         lastSuggestedContext = ""
         lastKeyTime = 0L
@@ -446,6 +448,7 @@ class KeyFarsiIme : InputMethodService() {
             emojiMode = false
             clipboardMode = false
             uppercase = false
+            capsLock = false
         }
         emojiCategory = 0
         if (isInputViewShown) setInputView(buildKeyboard())
@@ -603,7 +606,7 @@ class KeyFarsiIme : InputMethodService() {
             numberMode = false; symbolMode = false; emojiMode = false; clipboardMode = true; refreshKeyboard()
         })
         bar.addView(actionButton(if (english) t("toolbar_lang_fa") else t("toolbar_lang_en"), accent, Color.WHITE) {
-            english = !english; uppercase = false; refreshKeyboard()
+            english = !english; uppercase = false; capsLock = false; refreshKeyboard()
         })
         root.addView(bar)
     }
@@ -909,15 +912,17 @@ class KeyFarsiIme : InputMethodService() {
         val configuredKeyWidth = if (rawKeyWidth > 0) rawKeyWidth else DEFAULT_KEY_WIDTH
         val configuredGap = if (rawGap > 0) rawGap else DEFAULT_KEY_GAP
 
-        val backspaceSeparate = prefs.getBoolean("backspace_separate_row", false)
+        val backspaceSeparate = !isLandscape && prefs.getBoolean("backspace_separate_row", false)
         val removed = if (!english) removedKeys() else emptySet()
 
         val screenHeight = resources.displayMetrics.heightPixels
         val currentRootHeight = keyboardRoot?.layoutParams?.height ?: (screenHeight * 0.42).toInt()
-        val hasTopNumberRow = prefs.getBoolean(if (english) "en_top_numbers" else "fa_top_numbers", false)
+        // Landscape follows the compact Gboard geometry: a permanent number row
+        // above the three letter rows, regardless of portrait number-row preferences.
+        val hasTopNumberRow = isLandscape || prefs.getBoolean(if (english) "en_top_numbers" else "fa_top_numbers", false)
         val availableForKeyArea = currentRootHeight - dp(90) - if (hasTopNumberRow) dp(42) else 0
 
-        val dynamicKeyHeight = if (rawKeyHeight > 0) {
+        val dynamicKeyHeight = if (rawKeyHeight > 0 && !isLandscape) {
             dp(rawKeyHeight)
         } else {
             if (isLandscape) {
@@ -931,10 +936,12 @@ class KeyFarsiIme : InputMethodService() {
             }
         }
 
-        val showTopNumbers = prefs.getBoolean(if (english) "en_top_numbers" else "fa_top_numbers", false)
+        val showTopNumbers = isLandscape || prefs.getBoolean(if (english) "en_top_numbers" else "fa_top_numbers", false)
         if (showTopNumbers) buildTopNumberRow(root, keyBg, fg, usableWidthPx, configuredGap, dynamicKeyHeight)
 
-        val standardBig = prefs.getBoolean("standard_big_keyboard", false)
+        // Landscape uses the full-width, row-preserving layout. Portrait keeps
+        // the user's existing compact/large keyboard preference unchanged.
+        val standardBig = isLandscape || prefs.getBoolean("standard_big_keyboard", false)
         if (standardBig) {
             buildStandardGboardLayout(root, keyBg, fg, accent, usableWidthPx, dynamicKeyHeight, backspaceSeparate)
         } else {
@@ -943,8 +950,8 @@ class KeyFarsiIme : InputMethodService() {
     }
 
     private fun buildTopNumberRow(root: LinearLayout, keyBg: Int, fg: Int, usableWidth: Int, gapDp: Int, keyHeight: Int) {
-        val widthSetting = prefs.getInt(if (english) "en_top_number_width" else "fa_top_number_width", 0).coerceIn(0, 200)
-        val numberRowHeight = prefs.getInt("fa_top_number_height", 0).let { if (it > 0) dp(it.coerceIn(20, 100)) else keyHeight }
+        val widthSetting = if (isLandscape) 0 else prefs.getInt(if (english) "en_top_number_width" else "fa_top_number_width", 0).coerceIn(0, 200)
+        val numberRowHeight = if (isLandscape) keyHeight else prefs.getInt("fa_top_number_height", 0).let { if (it > 0) dp(it.coerceIn(20, 100)) else keyHeight }
         val gapPx = dp(gapDp.coerceIn(0, 20))
         val numberText = if (english) "1234567890" else "۱۲۳۴۵۶۷۸۹۰"
         val row = LinearLayout(this).apply {
@@ -967,9 +974,10 @@ class KeyFarsiIme : InputMethodService() {
         val rows = orderedLetterRows()
         val removed = if (!english) removedKeys() else emptySet()
         val gapPx = dp(prefs.getInt(if (english) "en_key_gap" else "fa_key_gap", DEFAULT_KEY_GAP).let { if (it > 0) it else DEFAULT_KEY_GAP })
-        // ردیف اول فارسی ۱۲ حرف دارد؛ عرض کل با احتساب حاشیه‌های کلیدها محاسبه می‌شود.
         // ردیف‌های کوتاه‌تر وسط‌چین می‌شوند و تمام حروف ردیف سوم نمایش داده می‌شوند.
-        val columnCount = 12
+        // Match the reference proportions: 10 columns for QWERTY and 11 for
+        // Persian. Do not force both languages into an artificial 12-column grid.
+        val columnCount = rows.maxOf { it.count { ch -> ch !in removed } }.coerceAtLeast(1)
         val keyWidthPx = ((usableWidth - columnCount * 2 * gapPx) / columnCount).coerceAtLeast(dp(16))
         val placeholderWidth = keyWidthPx + 2 * gapPx
         val bsWidthPx = keyWidthPx
@@ -982,9 +990,16 @@ class KeyFarsiIme : InputMethodService() {
             }
             val chars = rowStr.toList().filter { it !in removed }
             val rowNeedsBackspace = rowIndex == rows.lastIndex && !backspaceSeparate
-            val occupied = chars.size + if (rowNeedsBackspace) 1 else 0
+            val hasLandscapeShift = isLandscape && english && rowIndex == rows.lastIndex
+            val occupied = chars.size + (if (rowNeedsBackspace) 1 else 0) + (if (hasLandscapeShift) 1 else 0)
             val emptySlots = (columnCount - occupied).coerceAtLeast(0)
             repeat(emptySlots / 2) { line.addView(View(this), LinearLayout.LayoutParams(placeholderWidth, keyHeight)) }
+            if (hasLandscapeShift) {
+                val shift = shiftKeyButton(keyBg, fg)
+                line.addView(shift, LinearLayout.LayoutParams(keyWidthPx, keyHeight).apply {
+                    setMargins(gapPx, dp(2), gapPx, dp(2))
+                })
+            }
             chars.forEach { item ->
                 val v = if (english && uppercase) item.uppercaseChar().toString() else item.toString()
                 line.addView(letterKeySized(v, keyBg, fg, keyWidthPx, keyHeight, gapPx) { commit(v) })
@@ -1000,12 +1015,12 @@ class KeyFarsiIme : InputMethodService() {
         }
 
         val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        val spaceRowHeight = prefs.getInt("fa_space_row_height", 0).let { if (it > 0) dp(it).coerceIn(dp(24), dp(140)) else keyHeight }
+        val spaceRowHeight = if (isLandscape) keyHeight else prefs.getInt("fa_space_row_height", 0).let { if (it > 0) dp(it).coerceIn(dp(24), dp(140)) else keyHeight }
         val spaceWeight = prefs.getInt("space_weight", 3).coerceIn(1, 8).toFloat()
         val enterWeight = prefs.getInt("enter_weight", 15).coerceIn(10, 25) / 10f
         bottom.addView(actionButton("?123", keyBg, fg) { toggleMode { numberMode = true } }, LinearLayout.LayoutParams(0, spaceRowHeight, 1.5f).apply { setMargins(gapPx, dp(2), gapPx, dp(2)) })
         bottom.addView(actionButton(t("key_globe"), keyBg, fg) { english = !english; refreshKeyboard() }, LinearLayout.LayoutParams(0, spaceRowHeight, 1f).apply { setMargins(gapPx, dp(2), gapPx, dp(2)) })
-        if (english) bottom.addView(actionButton(t("key_shift"), keyBg, fg) { uppercase = !uppercase; refreshKeyboard() }, LinearLayout.LayoutParams(0, spaceRowHeight, 1f).apply { setMargins(gapPx, dp(2), gapPx, dp(2)) })
+        if (english && !isLandscape) bottom.addView(shiftKeyButton(keyBg, fg), LinearLayout.LayoutParams(0, spaceRowHeight, 1f).apply { setMargins(gapPx, dp(2), gapPx, dp(2)) })
         val spaceKey = keyButton(t("key_space"), keyBg, fg) { commit(" ") }
         bottom.addView(spaceKey, LinearLayout.LayoutParams(0, spaceRowHeight, spaceWeight).apply { setMargins(0, dp(2), 0, dp(2)) })
 
@@ -1427,7 +1442,7 @@ class KeyFarsiIme : InputMethodService() {
         val enterWeight = prefs.getInt("enter_weight", 15).coerceIn(10, 25) / 10f
         bottom.addView(actionButton("?123", keyBg, fg) { toggleMode { numberMode = true } }, LinearLayout.LayoutParams(0, rowHeight, 1.5f).apply { setMargins(dp(gap()), dp(2), dp(gap()), dp(2)) })
         bottom.addView(actionButton(t("key_globe"), keyBg, fg) { english = !english; refreshKeyboard() }, LinearLayout.LayoutParams(0, rowHeight, 1f).apply { setMargins(dp(gap()), dp(2), dp(gap()), dp(2)) })
-        if (english) bottom.addView(actionButton(t("key_shift"), keyBg, fg) { uppercase = !uppercase; refreshKeyboard() }, LinearLayout.LayoutParams(0, rowHeight, 1f).apply { setMargins(dp(gap()), dp(2), dp(gap()), dp(2)) })
+        if (english) bottom.addView(shiftKeyButton(keyBg, fg), LinearLayout.LayoutParams(0, rowHeight, 1f).apply { setMargins(dp(gap()), dp(2), dp(gap()), dp(2)) })
         // The space key owns its full visual width; removing side margins makes
         // edge taps part of the same hit target instead of falling into a neighbour.
         val spaceKey = keyButton(t("key_space"), keyBg, fg) { commit(" ") }
@@ -1640,9 +1655,23 @@ class KeyFarsiIme : InputMethodService() {
         scroller.addView(column)
         root.addView(scroller, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(240)))
 
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actions.addView(actionButton(t("clipboard_save_current"), keyBg, fg) { saveCurrentEditorText(); refreshKeyboard() })
-        actions.addView(actionButton(t("mode_back"), Color.rgb(103, 80, 164), Color.WHITE) { toggleMode { } })
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        actions.addView(
+            actionButton(t("clipboard_save_current"), keyBg, fg) { saveCurrentEditorText(); refreshKeyboard() },
+            LinearLayout.LayoutParams(0, dp(52), 1.5f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+        )
+        val clipboardBackspace = backspaceKeySized(keyBg, fg, 0, dp(52), 0)
+        clipboardBackspace.layoutParams = LinearLayout.LayoutParams(0, dp(52), 0.8f).apply {
+            setMargins(dp(2), dp(2), dp(2), dp(2))
+        }
+        actions.addView(clipboardBackspace)
+        actions.addView(
+            actionButton(t("mode_back"), keyBg, fg) { toggleMode { } },
+            LinearLayout.LayoutParams(0, dp(52), 1.0f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+        )
         root.addView(actions)
     }
 
@@ -1861,6 +1890,28 @@ class KeyFarsiIme : InputMethodService() {
         popup.showAsDropDown(anchor, 0, -anchor.height - dp(60))
     }
 
+    /** Single tap enables one-shot uppercase; holding Shift enables caps lock. */
+    private fun shiftKeyButton(bg: Int, fg: Int): TextView {
+        return actionButton(t("key_shift"), bg, fg) {
+            if (capsLock) {
+                capsLock = false
+                uppercase = false
+            } else {
+                // A second short tap cancels a pending one-shot shift.
+                uppercase = !uppercase
+            }
+            refreshKeyboard()
+        }.apply {
+            setOnLongClickListener {
+                capsLock = true
+                uppercase = true
+                refreshKeyboard()
+                true
+            }
+            contentDescription = if (capsLock) "Caps Lock" else "Shift"
+        }
+    }
+
     private fun actionButton(text: String, bg: Int, fg: Int, click: () -> Unit): TextView {
         return keyButton(text, bg, fg, 14f, click).apply {
             minimumWidth = dp(40)
@@ -1967,6 +2018,11 @@ class KeyFarsiIme : InputMethodService() {
             val finalValue = if (isNumericInput()) toEnglishDigits(value) else value
             ic.commitText(finalValue, 1)
 
+            if (english && value.length == 1 && isLetterChar(value[0]) && uppercase && !capsLock) {
+                uppercase = false
+                refreshKeyboard()
+            }
+
             pendingSuggestUpdate?.let { handler.removeCallbacks(it) }
             pendingSuggestUpdate = Runnable { refreshSuggestions() }
             handler.postDelayed(pendingSuggestUpdate!!, 250L)
@@ -2009,7 +2065,7 @@ class KeyFarsiIme : InputMethodService() {
         learnWord(correctedCurrentWord)
 
         ic.commitText(value, 1)
-        if (value == " ") uppercase = false
+        if (value == " " && !capsLock) uppercase = false
 
         if (value == " " || value == "\n") {
             wordStartTime = 0L
