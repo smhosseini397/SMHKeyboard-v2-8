@@ -126,6 +126,7 @@ class KeyFarsiIme : InputMethodService() {
             "backspace_separate_gap",
             "space_weight", "enter_weight",
             "backspace_weight", "backspace_separate_height", "backspace_inline_width", "fa_space_row_height",
+            "standard_keyboard_width", "standard_keyboard_height",
             "standard_key_width", "standard_key_height", "standard_key_gap", "standard_scale",
             "long_press_delay", "slow_typing_threshold", "number_key_height",
             "auto_correct"
@@ -367,6 +368,7 @@ class KeyFarsiIme : InputMethodService() {
             "space_weight", "enter_weight",
             "backspace_weight", "backspace_separate_height", "backspace_inline_width", "fa_space_row_height",
             "backspace_separate_gap",
+            "standard_keyboard_width", "standard_keyboard_height",
             "standard_key_width", "standard_key_height", "standard_key_gap", "standard_scale",
             "long_press_delay", "slow_typing_threshold", "number_key_height"
         )
@@ -509,15 +511,27 @@ class KeyFarsiIme : InputMethodService() {
 
         val paddingPx = dp(prefs.getInt("keyboard_padding", DEFAULT_PADDING).coerceIn(0, 5))
 
+        val standardRequestedWidth = prefs.getInt("standard_keyboard_width", 0)
         val actualWidth = if (isLandscape) {
-            if (requestedWidthLandscape > 0) dp(requestedWidthLandscape).coerceAtMost(screenWidth) - (paddingPx * 2) else screenWidth - (paddingPx * 2)
+            val selectedWidth = when {
+                requestedWidthLandscape > 0 -> requestedWidthLandscape
+                standardRequestedWidth > 0 -> standardRequestedWidth
+                else -> 0
+            }
+            if (selectedWidth > 0) dp(selectedWidth).coerceAtMost(screenWidth) - (paddingPx * 2) else screenWidth - (paddingPx * 2)
         } else {
             if (requestedWidth > 0) dp(requestedWidth).coerceAtMost(screenWidth) - (paddingPx * 2) else screenWidth - (paddingPx * 2)
         }
 
+        val standardRequestedHeight = prefs.getInt("standard_keyboard_height", 0)
         val baseHeight = if (isLandscape) {
-            if (requestedHeightLandscape > 0) {
-                dp(requestedHeightLandscape).coerceAtMost((screenHeight * 0.55).toInt())
+            val selectedHeight = when {
+                requestedHeightLandscape > 0 -> requestedHeightLandscape
+                standardRequestedHeight > 0 -> standardRequestedHeight
+                else -> 0
+            }
+            if (selectedHeight > 0) {
+                dp(selectedHeight).coerceAtMost((screenHeight * 0.72).toInt())
             } else {
                 (screenHeight * 0.45).toInt()
             }
@@ -909,10 +923,15 @@ class KeyFarsiIme : InputMethodService() {
         val rawKeyHeight = prefs.getInt("${prefix}key_height", 0)
         val rawGap = prefs.getInt("${prefix}key_gap", 0)
 
+        val standardGapSetting = prefs.getInt("standard_key_gap", -1)
         val configuredKeyWidth = if (rawKeyWidth > 0) rawKeyWidth else DEFAULT_KEY_WIDTH
-        val configuredGap = if (rawGap > 0) rawGap else DEFAULT_KEY_GAP
+        val configuredGap = when {
+            standardGapSetting >= 0 && (isLandscape || prefs.getBoolean("standard_big_keyboard", false)) -> standardGapSetting
+            rawGap > 0 -> rawGap
+            else -> DEFAULT_KEY_GAP
+        }
 
-        val backspaceSeparate = !isLandscape && prefs.getBoolean("backspace_separate_row", false)
+        val backspaceSeparate = prefs.getBoolean("backspace_separate_row", false)
         val removed = if (!english) removedKeys() else emptySet()
 
         val screenHeight = resources.displayMetrics.heightPixels
@@ -922,19 +941,19 @@ class KeyFarsiIme : InputMethodService() {
         val hasTopNumberRow = isLandscape || prefs.getBoolean(if (english) "en_top_numbers" else "fa_top_numbers", false)
         val availableForKeyArea = currentRootHeight - dp(90) - if (hasTopNumberRow) dp(42) else 0
 
-        val dynamicKeyHeight = if (rawKeyHeight > 0 && !isLandscape) {
-            dp(rawKeyHeight)
-        } else {
-            if (isLandscape) {
-                (availableForKeyArea / 5).coerceIn(dp(20), dp(36))
-            } else {
-                if (prefs.getBoolean("standard_big_keyboard", false)) {
-                    (availableForKeyArea / 4).coerceIn(dp(28), dp(48))
-                } else {
-                    (availableForKeyArea / 5).coerceIn(dp(28), dp(44))
-                }
-            }
+        val standardHeightSetting = prefs.getInt("standard_key_height", 0)
+        val requestedKeyHeight = when {
+            standardHeightSetting > 0 && (isLandscape || prefs.getBoolean("standard_big_keyboard", false)) -> standardHeightSetting
+            rawKeyHeight > 0 -> rawKeyHeight
+            else -> 0
         }
+        val scale = prefs.getInt("standard_scale", 100).coerceIn(50, 150) / 100f
+        val autoHeight = if (isLandscape) (availableForKeyArea / 5).coerceIn(dp(20), dp(48))
+            else if (prefs.getBoolean("standard_big_keyboard", false)) (availableForKeyArea / 4).coerceIn(dp(28), dp(48))
+            else (availableForKeyArea / 5).coerceIn(dp(28), dp(44))
+        val dynamicKeyHeight = if (requestedKeyHeight > 0) {
+            (dp(requestedKeyHeight) * scale).toInt().coerceIn(dp(20), (availableForKeyArea / 4).coerceAtLeast(dp(20)))
+        } else (autoHeight * scale).toInt().coerceIn(dp(20), (availableForKeyArea / 4).coerceAtLeast(dp(20)))
 
         val showTopNumbers = isLandscape || prefs.getBoolean(if (english) "en_top_numbers" else "fa_top_numbers", false)
         if (showTopNumbers) buildTopNumberRow(root, keyBg, fg, usableWidthPx, configuredGap, dynamicKeyHeight)
@@ -950,8 +969,9 @@ class KeyFarsiIme : InputMethodService() {
     }
 
     private fun buildTopNumberRow(root: LinearLayout, keyBg: Int, fg: Int, usableWidth: Int, gapDp: Int, keyHeight: Int) {
-        val widthSetting = if (isLandscape) 0 else prefs.getInt(if (english) "en_top_number_width" else "fa_top_number_width", 0).coerceIn(0, 200)
-        val numberRowHeight = if (isLandscape) keyHeight else prefs.getInt("fa_top_number_height", 0).let { if (it > 0) dp(it.coerceIn(20, 100)) else keyHeight }
+        val widthSetting = prefs.getInt(if (english) "en_top_number_width" else "fa_top_number_width", 0).coerceIn(0, 200)
+        val configuredNumberHeight = prefs.getInt("fa_top_number_height", 0)
+        val numberRowHeight = if (configuredNumberHeight > 0) dp(configuredNumberHeight.coerceIn(20, 100)) else keyHeight
         val gapPx = dp(gapDp.coerceIn(0, 20))
         val numberText = if (english) "1234567890" else "۱۲۳۴۵۶۷۸۹۰"
         val row = LinearLayout(this).apply {
@@ -973,12 +993,25 @@ class KeyFarsiIme : InputMethodService() {
     ) {
         val rows = orderedLetterRows()
         val removed = if (!english) removedKeys() else emptySet()
-        val gapPx = dp(prefs.getInt(if (english) "en_key_gap" else "fa_key_gap", DEFAULT_KEY_GAP).let { if (it > 0) it else DEFAULT_KEY_GAP })
+        val configuredGap = prefs.getInt("standard_key_gap", -1).takeIf { it >= 0 }
+            ?: prefs.getInt(if (english) "en_key_gap" else "fa_key_gap", DEFAULT_KEY_GAP).takeIf { it > 0 }
+            ?: DEFAULT_KEY_GAP
+        val gapPx = dp(configuredGap.coerceIn(0, 20))
         // ردیف‌های کوتاه‌تر وسط‌چین می‌شوند و تمام حروف ردیف سوم نمایش داده می‌شوند.
         // Match the reference proportions: 10 columns for QWERTY and 11 for
         // Persian. Do not force both languages into an artificial 12-column grid.
         val columnCount = rows.maxOf { it.count { ch -> ch !in removed } }.coerceAtLeast(1)
-        val keyWidthPx = ((usableWidth - columnCount * 2 * gapPx) / columnCount).coerceAtLeast(dp(16))
+        val autoKeyWidth = ((usableWidth - columnCount * 2 * gapPx) / columnCount).coerceAtLeast(dp(16))
+        val standardWidth = prefs.getInt("standard_key_width", 0)
+        val languageWidth = prefs.getInt(if (english) "en_key_width" else "fa_key_width", 0)
+        val requestedWidth = when {
+            standardWidth > 0 -> standardWidth
+            languageWidth > 0 -> languageWidth
+            else -> 0
+        }
+        val scale = prefs.getInt("standard_scale", 100).coerceIn(50, 150) / 100f
+        val keyWidthPx = if (requestedWidth > 0) (dp(requestedWidth) * scale).toInt().coerceAtMost(autoKeyWidth)
+            else (autoKeyWidth * scale).toInt().coerceAtMost(autoKeyWidth)
         val placeholderWidth = keyWidthPx + 2 * gapPx
         val bsWidthPx = keyWidthPx
 
@@ -1890,24 +1923,63 @@ class KeyFarsiIme : InputMethodService() {
         popup.showAsDropDown(anchor, 0, -anchor.height - dp(60))
     }
 
-    /** Single tap enables one-shot uppercase; holding Shift enables caps lock. */
+    /** Tap = one-shot uppercase; press-and-hold = persistent Caps Lock.
+     * Uses its own touch state machine because keyButton consumes touch events
+     * and therefore Android's native onLongClick callback cannot fire here.
+     */
     private fun shiftKeyButton(bg: Int, fg: Int): TextView {
-        return actionButton(t("key_shift"), bg, fg) {
-            if (capsLock) {
-                capsLock = false
-                uppercase = false
-            } else {
-                // A second short tap cancels a pending one-shot shift.
-                uppercase = !uppercase
+        val holdDelay = prefs.getInt("long_press_delay", 450).coerceIn(250, 900).toLong()
+        return actionButton(t("key_shift"), bg, fg) { }.apply {
+            var longPressTriggered = false
+            var gestureActive = false
+            var longPressTask: Runnable? = null
+
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        gestureActive = true
+                        longPressTriggered = false
+                        animateKeyPress(view, true)
+                        longPressTask?.let { handler.removeCallbacks(it) }
+                        longPressTask = Runnable {
+                            if (gestureActive) {
+                                longPressTriggered = true
+                                capsLock = true
+                                uppercase = true
+                            }
+                        }
+                        handler.postDelayed(longPressTask!!, holdDelay)
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> true
+                    MotionEvent.ACTION_UP -> {
+                        gestureActive = false
+                        longPressTask?.let { handler.removeCallbacks(it) }
+                        longPressTask = null
+                        animateKeyPress(view, false)
+                        if (!longPressTriggered) {
+                            if (capsLock) {
+                                capsLock = false
+                                uppercase = false
+                            } else {
+                                uppercase = !uppercase
+                            }
+                        }
+                        view.performClick()
+                        refreshKeyboard()
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        gestureActive = false
+                        longPressTask?.let { handler.removeCallbacks(it) }
+                        longPressTask = null
+                        animateKeyPress(view, false)
+                        true
+                    }
+                    else -> true
+                }
             }
-            refreshKeyboard()
-        }.apply {
-            setOnLongClickListener {
-                capsLock = true
-                uppercase = true
-                refreshKeyboard()
-                true
-            }
+            setOnClickListener { /* handled by touch state machine */ }
             contentDescription = if (capsLock) "Caps Lock" else "Shift"
         }
     }
