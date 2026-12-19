@@ -58,6 +58,7 @@ class KeyFarsiIme : InputMethodService() {
     private var lastKeyTime = 0L
     private var wordStartTime = 0L
     private var lastSettingsHash = 0
+    private var settingsDirty = false
 
     private var cachedBigrams: JSONObject? = null
     private var cachedTrigrams: JSONObject? = null
@@ -87,12 +88,15 @@ class KeyFarsiIme : InputMethodService() {
             invalidateLearningCaches()
             if (isInputViewShown) handler.post { refreshSuggestions() }
         }
-        if (key != null && isRelevantSettingKey(key) && isInputViewShown) {
+        if (key != null && isRelevantSettingKey(key)) {
+            // SettingsActivity may cover the IME while the user changes values.
+            // Mark the view dirty even when it is temporarily hidden, then rebuild
+            // as soon as Android starts the input view again.
+            settingsDirty = true
             handler.post {
-                val newHash = computeSettingsHash()
-                if (newHash != lastSettingsHash) {
-                    lastSettingsHash = newHash
-                    setInputView(buildKeyboard())
+                if (isInputViewShown) {
+                    refreshKeyboard()
+                    settingsDirty = false
                 }
             }
         }
@@ -115,6 +119,7 @@ class KeyFarsiIme : InputMethodService() {
             "merge_h_j", "merge_h_j_delete", "merge_ch_kh", "merge_ch_kh_delete",
             "merge_z_zh", "merge_z_zh_delete",
             "fa_top_numbers", "fa_top_number_width", "fa_top_number_height", "en_top_numbers", "en_top_number_width",
+            "en_keyboard_width", "en_keyboard_height",
             "standard_big_keyboard", "fa_key_width", "fa_key_height", "fa_key_gap",
             "en_key_width", "en_key_height", "en_key_gap",
             "num_key_width", "num_key_height", "num_key_gap",
@@ -358,7 +363,8 @@ class KeyFarsiIme : InputMethodService() {
             "backspace_separate_row", "auto_correct"
         )
         val intKeys = listOf(
-            "keyboard_padding", "letter_side_margin", "fa_top_number_height",
+            "keyboard_padding", "letter_side_margin", "fa_top_number_height", "fa_top_number_width",
+            "en_top_number_width", "en_keyboard_width", "en_keyboard_height",
             "fa_key_width", "fa_key_height", "fa_key_gap",
             "en_key_width", "en_key_height", "en_key_gap",
             "num_key_width", "num_key_height", "num_key_gap",
@@ -453,7 +459,13 @@ class KeyFarsiIme : InputMethodService() {
             capsLock = false
         }
         emojiCategory = 0
-        if (isInputViewShown) setInputView(buildKeyboard())
+        if (settingsDirty) {
+            refreshKeyboard()
+            settingsDirty = false
+        } else {
+            lastSettingsHash = computeSettingsHash()
+            setInputView(buildKeyboard())
+        }
     }
 
     override fun onCreateInputView(): View {
@@ -502,9 +514,13 @@ class KeyFarsiIme : InputMethodService() {
             background = Color.rgb(40, 40, 60); normalKey = Color.rgb(100, 100, 150); foreground = Color.WHITE; accent = Color.rgb(0, 200, 255)
         }
 
-        val requestedWidth = prefs.getInt("keyboard_width", 0)
+        // The English keyboard has its own overall dimensions in Settings.
+        // Landscape-specific dimensions take priority for both languages.
+        val requestedWidth = if (english) prefs.getInt("en_keyboard_width", 360)
+            else prefs.getInt("keyboard_width", 0)
         val requestedWidthLandscape = prefs.getInt("keyboard_width_landscape", 0)
-        val requestedHeight = prefs.getInt("keyboard_height", 0)
+        val requestedHeight = if (english) prefs.getInt("en_keyboard_height", 270)
+            else prefs.getInt("keyboard_height", 0)
         val requestedHeightLandscape = prefs.getInt("keyboard_height_landscape", 0)
         val screenWidth = resources.displayMetrics.widthPixels
         val screenHeight = resources.displayMetrics.heightPixels
